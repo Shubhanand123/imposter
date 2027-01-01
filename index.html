@@ -823,6 +823,20 @@ button.lb-row { cursor: pointer } button.lb-row:hover { border-color: var(--wate
   .dock .dock-sum strong { font-size: 16px } .dock .dock-sum span { font-size: 13px }
   .gcard { height: calc(100dvh - 56px - var(--crowd-h) - 6px) }
 }
+
+/* ---------- hint levels ---------- */
+.hint-levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin: 8px 2px 4px; border-radius: 14px; background: var(--chip) }
+.hint-levels button { position: relative; display: grid; gap: 1px; justify-items: center; text-align: center; border: 0; background: none; padding: 9px 4px; border-radius: 11px; cursor: pointer; font-family: var(--body); color: var(--muted) }
+.hint-levels b, .hint-levels span, .hint-levels em { position: relative; z-index: 1 }
+.hint-levels b { font-size: 13.5px } .hint-levels span { font-size: 11.5px } .hint-levels em { font-style: normal; font-size: 10.5px; opacity: .7 }
+.hint-levels button[aria-checked="true"] { color: #fff }
+.setting .hint-levels button[aria-checked="true"] span, .setting .hint-levels button[aria-checked="true"] em { color: #fff }
+.setting .hint-levels span { color: inherit }
+.hlchip { position: absolute; inset: 0; border-radius: 11px; background: var(--ink) }
+.hint-levels button:focus-visible { outline: 3px solid #7FB8C6; outline-offset: 1px }
+.imp-hint { display: grid; justify-items: center; gap: 2px; padding: 8px 16px; border-radius: 14px; background: rgba(255,255,255,.18) }
+.imp-hint small { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .85 }
+.imp-hint b { font: 800 22px var(--display) }
 @media (prefers-reduced-motion: reduce) { .twave, .tbub, .cardwater svg { animation: none !important } .switch, .switch *, .seg .pill, .word.skel { transition: none !important; animation: none !important } }
 </style>
 </head>
@@ -1540,11 +1554,12 @@ function Home({ onStart, onRoom }: { onStart: (cfg: any) => void; onRoom: (role:
         if (!r.ok) throw { code: r.status === 503 ? "not_configured" : r.status === 429 ? "rate_limited" : "failed" };
         return j;
       }) : await sample.json(
-        `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". Reply with JSON only: {"name": "short pack title (2-4 words)", "words": [exactly 20 strings, each 1-3 words]}.`,
+        `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". For each word also give "close" (a similar but different word of the same kind) and "vague" (one loosely linked word); neither may contain the word. Reply with JSON only: {"name": "short pack title (2-4 words)", "words": [exactly 20 strings, each 1-3 words], "clues": [{"word": "...", "close": "...", "vague": "..."}]}.`,
         { model: "claude-haiku-5-5", modelTier: "quick", cache: false });
       const words = Array.isArray(res?.words) ? [...new Set(res.words.map((w: any) => String(w).trim()).filter(Boolean))].slice(0, 24) : [];
       if (words.length < 6) throw { code: "thin" };
-      const made = { name: String(res.name || topic).slice(0, 40), words, icon: "spark" };
+      const clues: Record<string, [string, string]> = {}; (Array.isArray(res?.clues) ? res.clues : []).forEach((c: any) => { if (c?.word && c?.close && c?.vague) clues[String(c.word).trim()] = [String(c.close), String(c.vague)]; });
+      const made = { name: String(res.name || topic).slice(0, 40), words, clues, icon: "spark" };
       setPack({ kind: "ai", topic, pack: made });
       setMine((m) => [made, ...m.filter((x) => x.name !== made.name)].slice(0, 4));
       setToast(`“${made.name}” is tonight’s pack.`);
@@ -1590,7 +1605,7 @@ function Home({ onStart, onRoom }: { onStart: (cfg: any) => void; onRoom: (role:
   };
   const surprise = () => generate(SURPRISE_THEMES[Math.floor(Math.random() * SURPRISE_THEMES.length)]);
   const live = current ? current.words.length - skip.length : 0;
-  const ruleNames = [rules.hint && "hint", rules.last && "last guess", rules.timer && `${(rules.secs ?? 120) / 60} min timer`].filter(Boolean).join(", ");
+  const ruleNames = [rules.hint && `${(rules.hintLevel ?? "medium")} hint`, rules.last && "last guess", rules.timer && `${(rules.secs ?? 120) / 60} min timer`].filter(Boolean).join(", ");
   const done = [!!current, seen.includes(3), seen.includes(3)];
   const progress = done.filter(Boolean).length;
   const ruleCount = Object.values(rules).filter(Boolean).length;
@@ -1640,7 +1655,15 @@ function Home({ onStart, onRoom }: { onStart: (cfg: any) => void; onRoom: (role:
             </div>
             <div>
               <span className="label rules-label">During the round</span>
-              <Setting icon="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z" title="Imposter gets a hint" sub={rules.hint ? "They see the category, not the word" : "They see nothing at all. Harder."} on={rules.hint} onChange={(v) => setRules({ ...rules, hint: v })} />
+              <Setting icon="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z" title="Imposter gets a hint" sub={rules.hint ? `${HINT_LEVELS.find((l) => l.id === (rules.hintLevel ?? "medium"))!.name}: ${HINT_LEVELS.find((l) => l.id === (rules.hintLevel ?? "medium"))!.what.toLowerCase()}, never the word` : "They see nothing at all. Hardest."} on={rules.hint} onChange={(v) => setRules({ ...rules, hint: v })}>
+                <div className="hint-levels" role="radiogroup" aria-label="Hint level">
+                  {HINT_LEVELS.map((l) => { const on = (rules.hintLevel ?? "medium") === l.id; return (
+                    <button key={l.id} type="button" role="radio" aria-checked={on} onClick={() => setRules({ ...rules, hintLevel: l.id })}>
+                      {on && <motion.i layoutId="hlchip" className="hlchip" transition={{ type: "spring", stiffness: 500, damping: 34 }} />}
+                      <b>{l.name}</b><span>{l.what}</span><em>{l.eg}</em>
+                    </button>); })}
+                </div>
+              </Setting>
               <Setting icon="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" title="Last-chance guess" sub={rules.last ? "A caught imposter can still steal the round" : "Caught means caught. Crew wins."} on={rules.last} onChange={(v) => setRules({ ...rules, last: v })} />
               <Setting icon="M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18" title="Clue timer" sub={rules.timer ? `${(rules.secs ?? 120) / 60} minute${(rules.secs ?? 120) === 60 ? "" : "s"} for clues` : "Talk as long as you like"} on={rules.timer} onChange={(v) => setRules({ ...rules, timer: v })}>
                 <div className="timer-chips" role="radiogroup" aria-label="Clue time">
@@ -1705,9 +1728,9 @@ function Home({ onStart, onRoom }: { onStart: (cfg: any) => void; onRoom: (role:
           </div>
           <MBWrap><motion.button className="go" type="button" disabled={!current} whileHover={{ y: -2 }} whileTap={{ scale: 0.96 }} onClick={() => {
               if (mode === "local" && players.length < 3) { setToast("Add at least 3 players to start."); goTo(3); return; }
-              if (mode !== "local") { LAST = { pack, vote, rules, mode, mine, skipped, players }; onRoom(mode === "host" ? "host" : "guest", { pack: { name: current.name, icon: current.icon ?? "cards", words: current.words.filter((w: string) => !skip.includes(w)) }, rules: { ...rules, outLoud: vote === 1 } }); return; }
+              if (mode !== "local") { LAST = { pack, vote, rules, mode, mine, skipped, players }; onRoom(mode === "host" ? "host" : "guest", { pack: { name: current.name, icon: current.icon ?? "cards", clues: current.clues, words: current.words.filter((w: string) => !skip.includes(w)) }, rules: { ...rules, outLoud: vote === 1 } }); return; }
               LAST = { pack, vote, rules, mode, mine, skipped, players };
-              onStart({ players: players.map((p: any, i: number) => ({ name: p.name.trim() || `Player ${i + 1}`, sprite: p.sprite })), pack: { name: current.name, icon: current.icon ?? "cards", words: current.words.filter((w: string) => !skip.includes(w)) }, rules: { ...rules, outLoud: vote === 1 } });
+              onStart({ players: players.map((p: any, i: number) => ({ name: p.name.trim() || `Player ${i + 1}`, sprite: p.sprite })), pack: { name: current.name, icon: current.icon ?? "cards", clues: current.clues, words: current.words.filter((w: string) => !skip.includes(w)) }, rules: { ...rules, outLoud: vote === 1 } });
             }}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.span key={m.cta} initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }} transition={{ duration: 0.18 }}>{m.cta}</motion.span>
@@ -1742,12 +1765,63 @@ const MOUTH_FACE: Record<number, number[]> = {};
 const rnd = (n: number) => Math.floor(Math.random() * n);
 const shuffled = <T,>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = rnd(i + 1); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
+
+/* The imposter's hint, in three levels. Each word has [close word, vague clue]: never the word itself. */
+const CLUES: Record<string, [string, string]> = {
+  "Sholay": ["Deewaar", "Dacoits"], "Lagaan": ["Iqbal", "Tax"], "Dangal": ["Sultan", "Wrestling"], "Dilwale": ["Kuch Kuch Hota Hai", "Romance"], "Don": ["Agneepath", "Underworld"],
+  "Kabir Singh": ["Animal", "Surgeon"], "Barfi": ["Jagga Jasoos", "Darjeeling"], "Queen": ["Piku", "Honeymoon"], "PK": ["Koi Mil Gaya", "Alien"], "Andhadhun": ["Drishyam", "Piano"],
+  "Swades": ["Pad Man", "NASA"], "Jawan": ["Pathaan", "Vigilante"], "Taare Zameen Par": ["3 Idiots", "Dyslexia"], "Devdas": ["Bajirao Mastani", "Heartbreak"], "Gully Boy": ["Rockstar", "Rap"],
+  "Kahaani": ["Talaash", "Kolkata"], "Chak De India": ["Bhaag Milkha Bhaag", "Hockey"], "Rang De Basanti": ["Lakshya", "Freedom"], "Munna Bhai": ["Hera Pheri", "Gandhigiri"], "Zindagi Na Milegi Dobara": ["Dil Chahta Hai", "Road trip"],
+  "Wicket": ["Bails", "Out"], "Umpire": ["Referee", "Finger"], "Yorker": ["Full toss", "Toes"], "Sixer": ["Four", "Crowd"], "Bouncer": ["Short ball", "Head"],
+  "Stumps": ["Bails", "Wood"], "Run out": ["Stumped", "Sprint"], "Duck": ["Golden duck", "Zero"], "Century": ["Fifty", "Milestone"], "Helmet": ["Pads", "Safety"],
+  "Pitch": ["Outfield", "Grass"], "Googly": ["Doosra", "Spin"], "Captain": ["Vice-captain", "Leader"], "Boundary": ["Rope", "Edge"], "Maiden over": ["Dot ball", "Six balls"],
+  "Free hit": ["Extra ball", "Second chance"], "Toss": ["Coin", "Heads"], "Slip": ["Gully", "Catch"], "No ball": ["Wide", "Overstep"], "Super over": ["Tie-breaker", "Drama"],
+  "Pani puri": ["Sev puri", "Tangy water"], "Vada pav": ["Misal pav", "Mumbai"], "Momos": ["Dim sum", "Steam"], "Samosa": ["Kachori", "Triangle"], "Chole bhature": ["Puri sabzi", "Delhi"],
+  "Pav bhaji": ["Tawa pulao", "Butter"], "Jalebi": ["Imarti", "Spiral"], "Dosa": ["Uttapam", "Crispy"], "Kathi roll": ["Frankie", "Wrap"], "Bhel puri": ["Jhalmuri", "Puffed rice"],
+  "Kulfi": ["Ice gola", "Matka"], "Chai": ["Coffee", "Kettle"], "Maggi": ["Ramen", "Two minutes"], "Biryani": ["Pulao", "Handi"], "Dabeli": ["Burger", "Kutch"],
+  "Aloo tikki": ["Cutlet", "Potato"], "Idli": ["Dhokla", "Steamed"], "Lassi": ["Buttermilk", "Punjab"], "Falooda": ["Sundae", "Vermicelli"], "Kebab": ["Tikka", "Skewer"],
+  "Airport": ["Bus depot", "Boarding"], "Library": ["Bookstore", "Silence"], "Beach": ["Lake", "Sand"], "Hospital": ["Clinic", "Ward"], "Cinema": ["Theatre", "Popcorn"],
+  "Gym": ["Yoga studio", "Sweat"], "Museum": ["Art gallery", "History"], "Supermarket": ["Mall", "Trolley"], "Zoo": ["Safari park", "Cages"], "Casino": ["Racecourse", "Chips"],
+  "School": ["College", "Bell"], "Train station": ["Metro", "Platform"], "Wedding": ["Engagement", "Mandap"], "Farm": ["Orchard", "Tractor"], "Hotel": ["Hostel", "Check-in"],
+  "Stadium": ["Arena", "Floodlights"], "Bakery": ["Cafe", "Oven"], "Aquarium": ["Water park", "Glass"], "Campsite": ["Picnic spot", "Bonfire"], "Lighthouse": ["Watchtower", "Coast"],
+  "Dentist": ["Doctor", "Drill"], "Pilot": ["Navigator", "Cockpit"], "Chef": ["Baker", "Apron"], "Firefighter": ["Paramedic", "Ladder"], "Plumber": ["Mechanic", "Pipes"],
+  "Detective": ["Police officer", "Clues"], "Astronaut": ["Scientist", "Gravity"], "Teacher": ["Professor", "Chalk"], "Barber": ["Beautician", "Scissors"], "Lifeguard": ["Coast guard", "Whistle"],
+  "Farmer": ["Gardener", "Harvest"], "DJ": ["Musician", "Party"], "Judge": ["Lawyer", "Hammer"], "Photographer": ["Videographer", "Flash"], "Magician": ["Clown", "Hat"],
+  "Surgeon": ["Nurse", "Scalpel"], "Referee": ["Coach", "Red card"], "Taxi driver": ["Bus driver", "Meter"], "Librarian": ["Archivist", "Shush"], "Electrician": ["Technician", "Wires"],
+  "Elephant": ["Rhino", "Trunk"], "Penguin": ["Puffin", "Ice"], "Giraffe": ["Zebra", "Tall"], "Octopus": ["Squid", "Ink"], "Kangaroo": ["Wallaby", "Pouch"],
+  "Owl": ["Eagle", "Night"], "Dolphin": ["Whale", "Smart"], "Camel": ["Horse", "Desert"], "Peacock": ["Swan", "Feathers"], "Crocodile": ["Lizard", "River"],
+  "Hedgehog": ["Porcupine", "Spikes"], "Flamingo": ["Stork", "Pink"], "Bat": ["Moth", "Cave"], "Tiger": ["Lion", "Stripes"], "Sloth": ["Koala", "Slow"],
+  "Shark": ["Barracuda", "Fin"], "Parrot": ["Myna", "Talks"], "Bee": ["Wasp", "Honey"], "Panda": ["Bear", "Bamboo"], "Chameleon": ["Gecko", "Colours"],
+  "Stapler": ["Paper clip", "Pins"], "Meeting": ["Conference call", "Agenda"], "Printer": ["Photocopier", "Ink"], "Deadline": ["Target", "Pressure"], "Coffee machine": ["Water cooler", "Caffeine"],
+  "Spreadsheet": ["Presentation", "Cells"], "Boss": ["Manager", "Orders"], "Lift": ["Stairs", "Buttons"], "Payday": ["Bonus", "Salary"], "Whiteboard": ["Notice board", "Marker"],
+  "Intern": ["Trainee", "Fresher"], "Lunch break": ["Tea break", "Tiffin"], "Email": ["Chat message", "Inbox"], "Promotion": ["Appraisal", "Raise"], "Desk": ["Cubicle", "Chair"],
+  "Badge": ["ID card", "Lanyard"], "Laptop": ["Tablet", "Charger"], "Elevator pitch": ["Sales pitch", "Thirty seconds"], "Overtime": ["Night shift", "Late"], "Team outing": ["Office party", "Offsite"],
+};
+const HINT_LEVELS = [
+  { id: "easy", name: "Easy", what: "A close word", eg: "Samosa → Kachori" },
+  { id: "medium", name: "Medium", what: "A vague clue", eg: "Samosa → Triangle" },
+  { id: "hard", name: "Hard", what: "Just the category", eg: "Samosa → Street food" },
+];
+/** The imposter's hint for this word and level; null when hints are off. Never the word itself. */
+function hintFor(word: string, pack: any, level: string): { label: string; text: string } | null {
+  const own = CLUES[word] ?? pack?.clues?.[word];
+  if (level === "hard") return { label: "Category", text: pack.name };
+  if (level === "easy") {
+    const others = (pack.words as string[]).filter((w) => w !== word);
+    const close = own?.[0] && own[0].toLowerCase() !== word.toLowerCase() ? own[0] : others[rnd(others.length)];
+    return { label: "Close word", text: close };
+  }
+  const vague = own?.[1] && own[1].toLowerCase() !== word.toLowerCase() ? own[1] : `${word.replace(/[^A-Za-z]/g, "").length} letters`;
+  return { label: "Clue", text: vague };
+}
+
 function newRound(prevScores?: number[]) {
   const word = PACK.words[rnd(PACK.words.length)];
   const imposter = rnd(PLAYERS.length);
   let order = shuffled(PLAYERS.map((_, i) => i));
   if (order[0] === imposter) order = [...order.slice(1), order[0]]; // the imposter never speaks first
-  return { word, imposter, order, scores: prevScores ?? PLAYERS.map(() => 0) };
+  const hint = RULES.hint ? hintFor(word, PACK, RULES.hintLevel ?? "medium") : null;
+  return { word, imposter, order, hint, scores: prevScores ?? PLAYERS.map(() => 0) };
 }
 
 /** A player's face, cropped from the same crowd sheet the visitors use. */
@@ -1763,7 +1837,7 @@ function SpriteFace({ sprite, size = 44, ring }: { sprite: number; size?: number
 }
 
 /* ---------------- the secret card: hold it, the water rises, it flips ---------------- */
-function SecretCard({ role, word, onSeen }: { role: "crew" | "imposter"; word: string; onSeen: () => void }) {
+function SecretCard({ role, word, hint, onSeen }: { role: "crew" | "imposter"; word: string; hint?: { label: string; text: string } | null; onSeen: () => void }) {
   const fill = useMotionValue(0); const flip = useSpring(0, { stiffness: 160, damping: 18 });
   const [shown, setShown] = useState(false);
   const anim = useRef<any>(null);
@@ -1786,8 +1860,8 @@ function SecretCard({ role, word, onSeen }: { role: "crew" | "imposter"; word: s
       <motion.div className={`side face ${imp ? "imp" : ""}`} style={{ rotateY: faceRot }}>
         {imp ? (<>
           <span className="label">You are the</span><strong className="big">Imposter</strong>
-          <span className="chip">{RULES.hint ? <>Category: {PACK.name}</> : "No hint this round"}</span>
-          <p>Blend in. Listen to the clues and work out the word.</p>
+          {hint ? <span className="imp-hint"><small>{hint.label}</small><b>{hint.text}</b></span> : <span className="chip">No hint this round</span>}
+          <p>{hint?.label === "Close word" ? "Close to the secret word, but not it. Blend in." : "Blend in. Listen to the clues and work out the word."}</p>
         </>) : (<>
           <span className="label">The secret word</span><strong className="big">{word}</strong>
           <span className="chip"><PackIcon k={PACK.icon} />{PACK.name}</span>
@@ -2019,7 +2093,7 @@ function Game({ onMenu }: { onMenu: () => void }) {
                 ) : (
                   <div className="dealt">
                     <h2 className="title">{PLAYERS[round.order[turn]].name}, your card</h2>
-                    <SecretCard role={round.order[turn] === round.imposter ? "imposter" : "crew"} word={round.word} onSeen={() => setSeen(true)} />
+                    <SecretCard role={round.order[turn] === round.imposter ? "imposter" : "crew"} word={round.word} hint={round.hint} onSeen={() => setSeen(true)} />
                     <motion.button className="go wide" type="button" disabled={!seen} whileTap={{ scale: 0.97 }}
                       onClick={() => { if (turn + 1 < PLAYERS.length) { setTurn(turn + 1); setHanded(false); } else go("clues"); }}>
                       {!seen ? "Hold the card to see it" : turn + 1 < PLAYERS.length ? "Got it, hide and pass on" : "Everyone’s seen it, start the clues"}
@@ -2401,7 +2475,7 @@ function createHost(cfg: any, code: string, push: (v: any) => void) {
       players: S.players.map((q: any, k: number) => ({ name: q.name, sprite: q.sprite, net: q.net, online: q.online, ready: q.ready, voted: S.votes[k] !== undefined, score: q.score })),
       role: playing ? (isImp ? "imposter" : "crew") : null,
       word: (playing && !isImp) || S.phase === "results" ? S.word : null,
-      hint: isImp ? (S.rules.hint ? S.pack.name : null) : S.pack.name,
+      hint: isImp ? (S.rules.hint ? S.pack.name : null) : S.pack.name, impHint: isImp ? S.hint : null,
       order: S.order, speaker: S.speaker, timerLeft: leftNow(), paused: S.paused,
       myVote: S.votes[i], tally: ["reveal", "guess", "results"].includes(S.phase) ? tally() : null,
       accused: S.accused, revealed: S.revealed,
@@ -2413,7 +2487,7 @@ function createHost(cfg: any, code: string, push: (v: any) => void) {
   const broadcast = () => S.players.forEach((p: any) => { if (p.id === "host") push(viewFor(p)); else if (p.conn?.open) { try { p.conn.send({ t: "view", v: viewFor(p) }); } catch {} } });
   const online = () => S.players.filter((p: any) => p.online);
   const newRound = () => {
-    S.round += 1; const ws = S.pack.words; S.word = ws[rnd(ws.length)]; S.imposter = rnd(S.players.length);
+    S.round += 1; const ws = S.pack.words; S.word = ws[rnd(ws.length)]; S.imposter = rnd(S.players.length); S.hint = S.rules.hint ? hintFor(S.word, S.pack, S.rules.hintLevel ?? "medium") : null;
     let order = shuffled(S.players.map((_: any, k: number) => k)); if (order[0] === S.imposter) order = [...order.slice(1), order[0]];
     S.order = order; S.players.forEach((p: any) => { p.ready = false; }); S.votes = {}; S.accused = null; S.revealed = false; S.guess = null; S.outcome = null; S.points = null;
     S.speaker = 0; S.endsAt = 0; S.paused = false; S.phase = "deal";
@@ -2664,7 +2738,7 @@ function NetRoom({ role, cfg, startCode, onMenu }: { role: "host" | "guest"; cfg
 
                   {v.phase === "deal" && (<>
                     <h2 className="title">{nm(me)}, your card</h2>
-                    <SecretCard role={v.role} word={v.word ?? ""} onSeen={() => {}} />
+                    <SecretCard role={v.role} word={v.word ?? ""} hint={v.impHint} onSeen={() => {}} />
                     <div className="ready-row">{P.map((p: any, k: number) => <span key={k} className={`rd ${p.ready ? "on" : ""}`} title={p.name}><SpriteFace sprite={p.sprite} size={26} /></span>)}</div>
                   </>)}
 

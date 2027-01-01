@@ -3,8 +3,12 @@ import Anthropic from "@anthropic-ai/sdk";
 
 const schema = {
   type: "object",
-  properties: { name: { type: "string" }, words: { type: "array", items: { type: "string" } } },
-  required: ["name", "words"],
+  properties: {
+    name: { type: "string" },
+    words: { type: "array", items: { type: "string" } },
+    clues: { type: "array", items: { type: "object", properties: { word: { type: "string" }, close: { type: "string" }, vague: { type: "string" } }, required: ["word", "close", "vague"], additionalProperties: false } },
+  },
+  required: ["name", "words", "clues"],
   additionalProperties: false,
 };
 
@@ -24,7 +28,7 @@ export default async function handler(req, res) {
       output_config: { effort: "low", format: { type: "json_schema", schema } },
       messages: [{
         role: "user",
-        content: `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". Give a short pack title (2-4 words) and exactly 20 words, each 1-3 words.`,
+        content: `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". Give a short pack title (2-4 words) and exactly 20 words, each 1-3 words. For each word also give "close" (a similar but different word of the same kind) and "vague" (one loosely linked word); neither may contain the word.`,
       }],
     });
     if (msg.stop_reason === "refusal") return res.status(422).json({ error: "refused" });
@@ -32,7 +36,7 @@ export default async function handler(req, res) {
     const out = JSON.parse(text);
     const words = [...new Set((out.words ?? []).map((w) => String(w).trim()).filter(Boolean))].slice(0, 24);
     if (words.length < 6) return res.status(502).json({ error: "thin" });
-    return res.status(200).json({ name: String(out.name || topic).slice(0, 40), words });
+    return res.status(200).json({ name: String(out.name || topic).slice(0, 40), words, clues: (out.clues ?? []).filter((c) => c && c.word && c.close && c.vague) });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: "rate_limited" });
     if (e instanceof Anthropic.APIError) return res.status(502).json({ error: "upstream", status: e.status });
