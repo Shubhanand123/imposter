@@ -6,7 +6,7 @@ const schema = {
   properties: {
     name: { type: "string" },
     words: { type: "array", items: { type: "string" } },
-    clues: { type: "array", items: { type: "object", properties: { word: { type: "string" }, close: { type: "string" }, vague: { type: "string" } }, required: ["word", "close", "vague"], additionalProperties: false } },
+    clues: { type: "array", items: { type: "object", properties: { word: { type: "string" }, close: { type: "string" }, vague: { type: "string" }, far: { type: "string" } }, required: ["word", "close", "vague", "far"], additionalProperties: false } },
   },
   required: ["name", "words", "clues"],
   additionalProperties: false,
@@ -28,7 +28,7 @@ export default async function handler(req, res) {
       output_config: { effort: "low", format: { type: "json_schema", schema } },
       messages: [{
         role: "user",
-        content: `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". Give a short pack title (2-4 words) and exactly 20 words, each 1-3 words. For each word also give "close" (a similar but different word of the same kind) and "vague" (one loosely linked word); neither may contain the word.`,
+        content: `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". Give a short pack title (2-4 words) and exactly 20 words, each 1-3 words. For each word also give "close" (a similar but different word of the same kind) "vague" (one loosely linked word) and "far" (a thing of a similar kind from outside the theme, not obvious); none may contain the word.`,
       }],
     });
     if (msg.stop_reason === "refusal") return res.status(422).json({ error: "refused" });

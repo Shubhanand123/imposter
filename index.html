@@ -825,7 +825,7 @@ button.lb-row { cursor: pointer } button.lb-row:hover { border-color: var(--wate
 }
 
 /* ---------- hint levels ---------- */
-.hint-levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin: 8px 2px 4px; border-radius: 14px; background: var(--chip) }
+.hint-levels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; margin: 8px 2px 4px; border-radius: 14px; background: var(--chip) }
 .hint-levels button { position: relative; display: grid; gap: 1px; justify-items: center; text-align: center; border: 0; background: none; padding: 9px 4px; border-radius: 11px; cursor: pointer; font-family: var(--body); color: var(--muted) }
 .hint-levels b, .hint-levels span, .hint-levels em { position: relative; z-index: 1 }
 .hint-levels b { font-size: 13.5px } .hint-levels span { font-size: 11.5px } .hint-levels em { font-style: normal; font-size: 10.5px; opacity: .7 }
@@ -1554,11 +1554,11 @@ function Home({ onStart, onRoom }: { onStart: (cfg: any) => void; onRoom: (role:
         if (!r.ok) throw { code: r.status === 503 ? "not_configured" : r.status === 429 ? "rate_limited" : "failed" };
         return j;
       }) : await sample.json(
-        `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". For each word also give "close" (a similar but different word of the same kind) and "vague" (one loosely linked word); neither may contain the word. Reply with JSON only: {"name": "short pack title (2-4 words)", "words": [exactly 20 strings, each 1-3 words], "clues": [{"word": "...", "close": "...", "vague": "..."}]}.`,
+        `You write word packs for "Imposter", a party game: everyone but the imposter sees one secret word from the pack, so words must be well-known, concrete, distinct from each other, guessable from one-word clues, and family-friendly. Theme: "${topic}". For each word also give "close" (a similar but different word of the same kind), "vague" (one loosely linked word) and "far" (a thing of a similar kind from outside the theme, not obvious); none may contain the word. Reply with JSON only: {"name": "short pack title (2-4 words)", "words": [exactly 20 strings, each 1-3 words], "clues": [{"word": "...", "close": "...", "vague": "...", "far": "..."}]}.`,
         { model: "claude-haiku-5-5", modelTier: "quick", cache: false });
       const words = Array.isArray(res?.words) ? [...new Set(res.words.map((w: any) => String(w).trim()).filter(Boolean))].slice(0, 24) : [];
       if (words.length < 6) throw { code: "thin" };
-      const clues: Record<string, [string, string]> = {}; (Array.isArray(res?.clues) ? res.clues : []).forEach((c: any) => { if (c?.word && c?.close && c?.vague) clues[String(c.word).trim()] = [String(c.close), String(c.vague)]; });
+      const clues: Record<string, [string, string]> = {}; (Array.isArray(res?.clues) ? res.clues : []).forEach((c: any) => { if (c?.word && c?.close && c?.vague) clues[String(c.word).trim()] = [String(c.close), String(c.vague), String(c.far || "")] as any; });
       const made = { name: String(res.name || topic).slice(0, 40), words, clues, icon: "spark" };
       setPack({ kind: "ai", topic, pack: made });
       setMine((m) => [made, ...m.filter((x) => x.name !== made.name)].slice(0, 4));
@@ -1797,15 +1797,38 @@ const CLUES: Record<string, [string, string]> = {
   "Intern": ["Trainee", "Fresher"], "Lunch break": ["Tea break", "Tiffin"], "Email": ["Chat message", "Inbox"], "Promotion": ["Appraisal", "Raise"], "Desk": ["Cubicle", "Chair"],
   "Badge": ["ID card", "Lanyard"], "Laptop": ["Tablet", "Charger"], "Elevator pitch": ["Sales pitch", "Thirty seconds"], "Overtime": ["Night shift", "Late"], "Team outing": ["Office party", "Offsite"],
 };
+/* Expert hint: a word of a similar kind, far enough away that it doesn't give the category away. */
+const FAR: Record<string, string> = {
+  "Sholay": "Mother India", "Lagaan": "Border", "Dangal": "Padman", "Dilwale": "Om Shanti Om", "Don": "Krrish", "Kabir Singh": "Rockstar", "Barfi": "The Lunchbox", "Queen": "Fashion", "PK": "Oh My God", "Andhadhun": "Badla",
+  "Swades": "Guide", "Jawan": "Singham", "Taare Zameen Par": "Stanley Ka Dabba", "Devdas": "Mughal-e-Azam", "Gully Boy": "Dhobi Ghat", "Kahaani": "Pink", "Chak De India": "83", "Rang De Basanti": "Haider", "Munna Bhai": "Golmaal", "Zindagi Na Milegi Dobara": "Yeh Jawaani Hai Deewani",
+  "Wicket": "Net", "Umpire": "Linesman", "Yorker": "Penalty kick", "Sixer": "Slam dunk", "Bouncer": "Smash", "Stumps": "Hoop", "Run out": "Offside", "Duck": "Love", "Century": "Hat-trick", "Helmet": "Gloves",
+  "Pitch": "Court", "Googly": "Curveball", "Captain": "Coach", "Boundary": "Touchline", "Maiden over": "Clean sheet", "Free hit": "Penalty", "Toss": "Kick-off", "Slip": "Goalkeeper", "No ball": "Foul", "Super over": "Sudden death",
+  "Pani puri": "Nachos", "Vada pav": "Hot dog", "Momos": "Ravioli", "Samosa": "Spring roll", "Chole bhature": "Pizza", "Pav bhaji": "Garlic bread", "Jalebi": "Churros", "Dosa": "Crepe", "Kathi roll": "Taco", "Bhel puri": "Salad",
+  "Kulfi": "Popsicle", "Chai": "Hot chocolate", "Maggi": "Pasta", "Biryani": "Paella", "Dabeli": "Sandwich", "Aloo tikki": "Hash brown", "Idli": "Muffin", "Lassi": "Milkshake", "Falooda": "Bubble tea", "Kebab": "Shawarma",
+  "Airport": "Harbour", "Library": "Classroom", "Beach": "Desert", "Hospital": "Pharmacy", "Cinema": "Circus", "Gym": "Playground", "Museum": "Palace", "Supermarket": "Bazaar", "Zoo": "Jungle", "Casino": "Arcade",
+  "School": "Office", "Train station": "Bus stop", "Wedding": "Birthday party", "Farm": "Garden", "Hotel": "Cruise ship", "Stadium": "Concert hall", "Bakery": "Sweet shop", "Aquarium": "Pet shop", "Campsite": "Treehouse", "Lighthouse": "Clock tower",
+  "Dentist": "Optician", "Pilot": "Sailor", "Chef": "Waiter", "Firefighter": "Soldier", "Plumber": "Carpenter", "Detective": "Journalist", "Astronaut": "Diver", "Teacher": "Priest", "Barber": "Tailor", "Lifeguard": "Security guard",
+  "Farmer": "Fisherman", "DJ": "Radio jockey", "Judge": "Umpire", "Photographer": "Painter", "Magician": "Juggler", "Surgeon": "Vet", "Referee": "Traffic police", "Taxi driver": "Courier", "Librarian": "Shopkeeper", "Electrician": "Welder",
+  "Elephant": "Hippo", "Penguin": "Seal", "Giraffe": "Ostrich", "Octopus": "Jellyfish", "Kangaroo": "Rabbit", "Owl": "Cat", "Dolphin": "Otter", "Camel": "Llama", "Peacock": "Butterfly", "Crocodile": "Turtle",
+  "Hedgehog": "Armadillo", "Flamingo": "Crane", "Bat": "Crow", "Tiger": "Wolf", "Sloth": "Snail", "Shark": "Eagle", "Parrot": "Monkey", "Bee": "Ant", "Panda": "Raccoon", "Chameleon": "Frog",
+  "Stapler": "Scissors", "Meeting": "Assembly", "Printer": "Fax", "Deadline": "Exam", "Coffee machine": "Vending machine", "Spreadsheet": "Calendar", "Boss": "Principal", "Lift": "Escalator", "Payday": "Pocket money", "Whiteboard": "Blackboard",
+  "Intern": "Apprentice", "Lunch break": "Recess", "Email": "Letter", "Promotion": "Award", "Desk": "Workbench", "Badge": "Passport", "Laptop": "Typewriter", "Elevator pitch": "Speech", "Overtime": "Homework", "Team outing": "School trip",
+};
 const HINT_LEVELS = [
   { id: "easy", name: "Easy", what: "A close word", eg: "Samosa → Kachori" },
   { id: "medium", name: "Medium", what: "A vague clue", eg: "Samosa → Triangle" },
   { id: "hard", name: "Hard", what: "Just the category", eg: "Samosa → Street food" },
+  { id: "expert", name: "Expert", what: "A far, similar word", eg: "Samosa → Spring roll" },
 ];
 /** The imposter's hint for this word and level; null when hints are off. Never the word itself. */
 function hintFor(word: string, pack: any, level: string): { label: string; text: string } | null {
   const own = CLUES[word] ?? pack?.clues?.[word];
   if (level === "hard") return { label: "Category", text: pack.name };
+  if (level === "expert") {
+    const f = FAR[word] ?? pack?.clues?.[word]?.[2];
+    const others = (pack.words as string[]).filter((w) => w !== word && w !== own?.[0]);
+    return { label: "Similar word", text: f && f.toLowerCase() !== word.toLowerCase() ? f : others[rnd(others.length)] };
+  }
   if (level === "easy") {
     const others = (pack.words as string[]).filter((w) => w !== word);
     const close = own?.[0] && own[0].toLowerCase() !== word.toLowerCase() ? own[0] : others[rnd(others.length)];
@@ -1861,7 +1884,7 @@ function SecretCard({ role, word, hint, onSeen }: { role: "crew" | "imposter"; w
         {imp ? (<>
           <span className="label">You are the</span><strong className="big">Imposter</strong>
           {hint ? <span className="imp-hint"><small>{hint.label}</small><b>{hint.text}</b></span> : <span className="chip">No hint this round</span>}
-          <p>{hint?.label === "Close word" ? "Close to the secret word, but not it. Blend in." : "Blend in. Listen to the clues and work out the word."}</p>
+          <p>{hint?.label === "Close word" ? "Close to the secret word, but not it. Blend in." : hint?.label === "Similar word" ? "Something of a similar kind. Work out the real word from the clues." : "Blend in. Listen to the clues and work out the word."}</p>
         </>) : (<>
           <span className="label">The secret word</span><strong className="big">{word}</strong>
           <span className="chip"><PackIcon k={PACK.icon} />{PACK.name}</span>
